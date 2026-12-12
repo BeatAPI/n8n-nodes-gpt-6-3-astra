@@ -1,0 +1,332 @@
+{
+  "name": "Revise a shot brief on a 24-hour clock",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Start",
+      "id": "6756f59e-32d7-42f0-aa47-055508d45505",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Brief",
+      "id": "3e98192d-e35e-4edc-94a5-5d227d1d6eaf",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0e033e8d-3a4c-469b-96ab-dda568ea77f6",
+              "name": "task",
+              "value": "Draft a 12-second product shot with shot times, camera movements and three lighting cues.",
+              "type": "string"
+            },
+            {
+              "id": "ad295b24-1134-40bf-879a-254e4592dec5",
+              "name": "hours",
+              "value": 24,
+              "type": "number"
+            },
+            {
+              "id": "39e743a9-433a-4658-b02b-82141c7ce024",
+              "name": "intervalMinutes",
+              "value": 60,
+              "type": "number"
+            },
+            {
+              "id": "ede8e4fb-e395-436a-a3c0-879ded140ce9",
+              "name": "maxSteps",
+              "value": 24,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Start clock",
+      "id": "48e8f4c4-d980-48bd-91b9-ad379cc36d7d",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if (!($json.hours > 0 && $json.hours <= 24 && $json.intervalMinutes >= 1 && $json.maxSteps >= 1)) throw new Error('Invalid budget');\nreturn [{json:{...$json,deadline:Date.now()+$json.hours*3600000,step:0,draft:'',done:false}}];"
+      },
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "name": "Budget available",
+      "id": "aa064bc8-ab93-41d2-9aa0-071366610475",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "77fdb4a1-04a5-4821-bc60-4d89986bcb12",
+              "leftValue": "={{ Date.now() < $json.deadline && $json.step < $json.maxSteps && !$json.done }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "name": "Current checkpoint",
+      "id": "01d28460-582d-4750-ac1e-735b76a64e94",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{json:$json}];"
+      },
+      "position": [
+        1040,
+        0
+      ]
+    },
+    {
+      "name": "Revise",
+      "id": "70d63df9-fb2f-4919-a0c6-6bef6f508a3c",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.beatapi.io/v1/responses",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {model:'gpt-6.3-astra',instructions:'Revise the draft. Return JSON with draft (text), done (boolean), evidence (text).',input:JSON.stringify({criteria:$json.task,previous:$json.draft}),text:{format:{type:'json_object'}},max_output_tokens:2000} }}",
+        "options": {
+          "timeout": "={{ Math.max(1, Math.min(120000, $json.deadline - Date.now())) }}"
+        }
+      },
+      "position": [
+        0,
+        260
+      ]
+    },
+    {
+      "name": "Save checkpoint",
+      "id": "fb93fabf-9f93-49d0-98ef-85ba93943a26",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const text = ($json.output ?? []).flatMap(item => item.content ?? []).filter(item => item.type === 'output_text').map(item => item.text).join('');\nif (!text) throw new Error('Astra returned no critique text. Inspect the response status.');\nconst review=JSON.parse(text);\nif (typeof review.done !== 'boolean' || typeof review.draft !== 'string' || !review.draft.trim() || typeof review.evidence !== 'string') throw new Error('Invalid checkpoint');\nconst state=$('Current checkpoint').item.json;\nreturn [{json:{...state,step:state.step+1,draft:review.draft,done:review.done && !!review.evidence.trim(),evidence:review.evidence}}];"
+      },
+      "position": [
+        260,
+        260
+      ]
+    },
+    {
+      "name": "Another checkpoint",
+      "id": "dc428b2e-d484-4105-84ed-b7f9bd143fe5",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a7d63017-e044-449d-baf6-79ae180c10ed",
+              "leftValue": "={{ !$json.done && $json.step < $json.maxSteps && Date.now() + $json.intervalMinutes * 60000 < $json.deadline }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        520,
+        260
+      ]
+    },
+    {
+      "name": "Next checkpoint",
+      "id": "bab9f668-8c5f-4643-88d5-358568287810",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ $json.intervalMinutes }}",
+        "unit": "minutes"
+      },
+      "webhookId": "a58de9f0-b333-4e7c-afc1-b87bd1dbddf0",
+      "position": [
+        780,
+        260
+      ]
+    },
+    {
+      "name": "Final brief",
+      "id": "2362e411-a929-4dee-9bf1-de4484843e3c",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{json:$json}];"
+      },
+      "position": [
+        1040,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brief": {
+      "main": [
+        [
+          {
+            "node": "Start clock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start clock": {
+      "main": [
+        [
+          {
+            "node": "Budget available",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Budget available": {
+      "main": [
+        [
+          {
+            "node": "Current checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Final brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Current checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Revise",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revise": {
+      "main": [
+        [
+          {
+            "node": "Save checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Another checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Another checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Next checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Final brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Next checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Budget available",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

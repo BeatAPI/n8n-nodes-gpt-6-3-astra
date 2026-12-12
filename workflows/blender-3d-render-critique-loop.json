@@ -1,0 +1,291 @@
+{
+  "name": "Render, review and revise exposure in Blender",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Start",
+      "id": "f6f73547-e34f-4a74-aca2-2226f42f37bb",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Render settings",
+      "id": "839f8459-10b3-4e92-b9df-67bfd0c79e85",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0605d790-0139-4c55-9e21-89a0ecc42c89",
+              "name": "renderer",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "1fba705d-dc70-4030-a0af-29c445ce52a9",
+              "name": "scene",
+              "value": "product-turntable",
+              "type": "string"
+            },
+            {
+              "id": "358d3415-edb8-458d-9fbb-3fab091edc98",
+              "name": "exposure",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "53daafd8-7639-4f70-b836-8b61dc088912",
+              "name": "pass",
+              "value": 1,
+              "type": "number"
+            },
+            {
+              "id": "cb68e013-f018-49c6-a9b4-a032e7b717de",
+              "name": "maxPasses",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Render checkpoint",
+      "id": "c1a50550-2936-4b64-8d97-f9b6dc10bd33",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if (!($json.renderer.startsWith('https://') || $json.renderer === 'http://127.0.0.1:8787/render')) throw new Error('Enter the HTTPS address of your Blender render adapter in Render settings.');\nreturn [{json:$json}];"
+      },
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "name": "Render shot",
+      "id": "6987237c-d302-4b36-8235-6906a30b6f72",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.renderer }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {scene:$json.scene,exposure:$json.exposure,pass:$json.pass} }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "name": "Read render",
+      "id": "f805da63-0732-4322-99d8-6efbc3fa5127",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const prompt='Return JSON with accepted (boolean), exposure_delta (number), observations (text with timecodes). Assess the shot and soundtrack.';\nif ($json.file_id) return [{json:{fileId:$json.file_id,prompt}}];\nif (!Array.isArray($json.frames) || !$json.frames.length || !$json.wav) throw new Error('Renderer must return frames + wav or a hosted video file_id.');\nreturn [{json:{frames:$json.frames,wav:$json.wav,prompt}}];"
+      },
+      "position": [
+        1040,
+        0
+      ]
+    },
+    {
+      "name": "Critique render",
+      "id": "0b352e00-af33-4185-bc78-d7cfa800d678",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.beatapi.io/v1/responses",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.fileId ? {model:'gpt-6.3-astra',max_output_tokens:1800,tools:[{type:'video_read',execution:'server'}],input:[{role:'user',content:[{type:'input_video_reference',execution:'server',file_id:$json.fileId},{type:'input_text',text:$json.prompt},...($json.wav ? [{type:'input_audio',audio_url:'data:audio/wav;base64,'+$json.wav}] : [])]}]} : {model:'gpt-6.3-astra',max_output_tokens:1800,input:[{role:'user',content:[{type:'input_text',text:$json.prompt},...$json.frames.flatMap(f=>[{type:'input_text',text:'Time '+f.seconds+'s'},{type:'input_image',image_url:f.url}]),{type:'input_audio',audio_url:'data:audio/wav;base64,'+$json.wav}]}]} }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "position": [
+        0,
+        260
+      ]
+    },
+    {
+      "name": "Apply revision",
+      "id": "46a41e7b-ec27-4d33-b33a-33442dc2122b",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const text = ($json.output ?? []).flatMap(item => item.content ?? []).filter(item => item.type === 'output_text').map(item => item.text).join('');\nif (!text) throw new Error('Astra returned no critique text. Inspect the response status.');\nconst review=JSON.parse(text);\nif(typeof review.accepted!=='boolean' || !Number.isFinite(review.exposure_delta) || typeof review.observations!=='string') throw new Error('Invalid render critique');\nconst state=$('Render checkpoint').item.json;\nreturn [{json:{...state,pass:state.pass+1,accepted:review.accepted,observations:review.observations,exposure:Math.max(-2,Math.min(2,state.exposure+review.exposure_delta))}}];"
+      },
+      "position": [
+        260,
+        260
+      ]
+    },
+    {
+      "name": "Render again",
+      "id": "5f24995e-8dce-44ff-a03b-e95f18213d46",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5c20b846-7b8b-47b7-983c-22eaf4325806",
+              "leftValue": "={{ !$json.accepted && $json.pass <= $json.maxPasses }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        520,
+        260
+      ]
+    },
+    {
+      "name": "Final review",
+      "id": "6c9911c3-0cf7-4452-bf72-00f8f4efb562",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{json:$json}];"
+      },
+      "position": [
+        780,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Render settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render settings": {
+      "main": [
+        [
+          {
+            "node": "Render checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Render shot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render shot": {
+      "main": [
+        [
+          {
+            "node": "Read render",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read render": {
+      "main": [
+        [
+          {
+            "node": "Critique render",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Critique render": {
+      "main": [
+        [
+          {
+            "node": "Apply revision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply revision": {
+      "main": [
+        [
+          {
+            "node": "Render again",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render again": {
+      "main": [
+        [
+          {
+            "node": "Render checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Final review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

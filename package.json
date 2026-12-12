@@ -1,0 +1,43 @@
+{
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": "BeatAPI",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "~5.8.3",
+    "n8n-workflow": "^1.82.0"
+  },
+  "name": "n8n-nodes-gpt-6-3-astra",
+  "keywords": [
+    "n8n-community-node-package"
+  ],
+  "files": [
+    "dist",
+    "workflows",
+    "assets/readme-hero.webp",
+    "renderer/serve.py",
+    "renderer/scene.py"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/BeatApiApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Gpt63Astra/Gpt63Astra.node.js"
+    ]
+  },
+  "description": "Import three workflows for shot-brief revisions, Blender render feedback and timecoded video reviews.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BeatAPI/n8n-nodes-gpt-6-3-astra.git"
+  },
+  "homepage": "https://beatapi.io/gpt-6-3-astra-api"
+}

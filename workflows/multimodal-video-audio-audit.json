@@ -1,0 +1,149 @@
+{
+  "name": "Audit a rendered clip and its soundtrack",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Start",
+      "id": "0ed59d27-9086-4e7d-a457-2a81a38da52b",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Clip",
+      "id": "bafaccb5-929a-4ffa-82f3-db564a2379bd",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "89fe45b5-83e9-43d2-9f3a-b093fc98acd6",
+              "name": "fileId",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "c61423fb-cf45-4170-a471-91ddd17d0680",
+              "name": "wav",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "c9b8927e-f1d8-4cd4-a856-622328a98d53",
+              "name": "prompt",
+              "value": "Audit light direction, motion and cut-to-beat sync. Cite timestamps, severity and the next change.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Require clip",
+      "id": "edc1ebf4-9aee-452c-9ac6-b9e187dbbcb4",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if (!$json.fileId) throw new Error('Enter a hosted video file ID in Clip.');\nreturn [{json:$json}];"
+      },
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "name": "Audit",
+      "id": "bead64dd-29bf-4248-9b88-64a507ded202",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.beatapi.io/v1/responses",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {model:'gpt-6.3-astra',max_output_tokens:1800,tools:[{type:'video_read',execution:'server'}],input:[{role:'user',content:[{type:'input_video_reference',execution:'server',file_id:$json.fileId},{type:'input_text',text:$json.prompt},...($json.wav ? [{type:'input_audio',audio_url:'data:audio/wav;base64,'+$json.wav}] : [])]}]} }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "name": "Report",
+      "id": "35a7c3ed-66c8-4892-8dc5-a0310de34419",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const text = ($json.output ?? []).flatMap(item => item.content ?? []).filter(item => item.type === 'output_text').map(item => item.text).join('');\nif (!text) throw new Error('Astra returned no critique text. Inspect the response status.');\nreturn [{json:{report:text,usage:$json.usage}}];"
+      },
+      "position": [
+        1040,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Clip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clip": {
+      "main": [
+        [
+          {
+            "node": "Require clip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Require clip": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit": {
+      "main": [
+        [
+          {
+            "node": "Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
