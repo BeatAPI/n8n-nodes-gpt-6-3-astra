@@ -28,12 +28,25 @@ ASTRA_CUE=/absolute/path/to/cue.wav python3 renderer/serve.py
 
 Set `renderer` to `http://127.0.0.1:8787/render` if n8n and the adapter share a host network. For Cloud or a separate container use your authenticated HTTPS endpoint and its own credential on **Render shot**. The bundled service binds to loopback. It accepts a fixed scene, pass and numeric exposure, renders frames in Blender, and returns four sampled frames plus the WAV cue. The loop adjusts exposure for up to three passes. A custom renderer can return a compatible `file_id` for native video audit instead. For a saved MP4 and local render history use the sibling API starter.
 
-### Install the community node locally
+### Install the community node
+
+In self-hosted n8n, open **Settings → Community Nodes → Install** and enter:
+
+```text
+n8n-nodes-gpt-6-3-astra
+```
+
+Or install from npm in your self-hosted n8n custom nodes directory:
+
+```sh
+npm install n8n-nodes-gpt-6-3-astra
+```
+
+To build from source instead:
 
 ```sh
 npm ci && npm run build
 npm pack
-# From the self-hosted n8n user's custom nodes directory, install the local tarball:
 # npm install /absolute/path/to/n8n-nodes-gpt-6-3-astra-0.1.0.tgz
 ```
 
